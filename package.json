@@ -18,22 +18,22 @@
   "types": "./types/index.d.ts",
   "scripts": {
     "prepublishOnly": "npm run test",
-    "test": "dtslint types"
+    "test": "tsc -p types && node -e \"const J=require('./index.js');const c=new J({host:'example.atlassian.net',jwt:{iss:'app',secret:'secret'},request:require('axios').create({adapter:async(config)=>({config,status:200,headers:{},data:config.headers.Authorization})})});c.makeRequest({uri:c.buildURL('/search'),method:'GET',qs:{jql:'project = X',fields:['a','b']}}).then((h)=>{if(!/^JWT \\S+$/.test(h))throw new Error('no JWT header: '+h);process.exit(0)})\""
   },
   "author": "Caleb Brinkman <floralvikings@gmail.com>",
   "license": "MIT",
   "devDependencies": {
-    "dtslint": "^3.6.8"
+    "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@atlassian/atlassian-jwt": "^2.0.3",
-    "axios": "^1.11.0",
+    "@atlassian/atlassian-jwt": "^2.2.0",
+    "axios": "^1.21.1",
     "axios-retry": "^4.5.0",
     "bottleneck": "^2.19.5",
-    "form-data": "^4.0.4",
-    "mime-types": "^2.1.35",
-    "oauth": "^0.9.15",
-    "query-string": "^6.9.0"
+    "form-data": "^4.0.6",
+    "mime-types": "^3.0.2",
+    "oauth": "^0.10.2",
+    "query-string": "^10.0.0"
   },
   "repository": {
     "type": "git",

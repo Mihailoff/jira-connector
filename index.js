@@ -8,7 +8,7 @@ const axios = require('axios');
 const axiosRetry = require('axios-retry').default;
 const Bottleneck = require('bottleneck');
 const jwt = require('@atlassian/atlassian-jwt');
-const queryString = require('query-string');
+const queryString = require('query-string').default; // ESM-only: require(esm) yields the namespace
 
 // Custom packages
 var applicationProperties = require('./api/application-properties');
@@ -210,7 +210,7 @@ var JiraClient = module.exports = function (config) {
     this.authApiVersion = '1';
     this.webhookApiVersion = '1.0';
     this.promise = config.promise || Promise;
-    this.requestLib = config.request || axios;
+    this.requestLib = config.request || axios.create();
     this.rejectUnauthorized = config.rejectUnauthorized;
 
     if (config.oauth) {
