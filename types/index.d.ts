@@ -1,5 +1,6 @@
 import { Callback } from './callback';
 import { Config } from './config';
+import { JiraApiError } from './error';
 import { AxiosRequestConfig } from 'axios';
 import {
   ApplicationProperties,
@@ -23,6 +24,7 @@ import {
 
 export * from './config';
 export * from './callback';
+export * from './error';
 export * from './models';
 
 export default class JiraClient {
@@ -87,6 +89,8 @@ export default class JiraClient {
   buildURL(path: string, forcedVersion?: number | string): string;
   buildWebhookURL(path: string, forcedVersion?: number | string): string;
   makeRequest(options: AxiosRequestConfig, callback?: Callback, successString?: string): Promise<any>;
+
+  static JiraApiError: typeof JiraApiError;
 
   static oauth_util: {
     getAuthorizeURL(config: any, callback: any): any,

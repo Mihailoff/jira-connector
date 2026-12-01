@@ -27,8 +27,14 @@ export interface Config {
     expiry_time_seconds?: number;
     realm?: string;
   };
+  /** OAuth 2.0 bearer auth. `getToken` is called before every request, at send time. */
+  bearer?: {
+    getToken: () => string | Promise<string>;
+  };
   cookie_jar?: any;
   promise?: PromiseLike<any>;
   request?: any;
   rejectUnauthorized?: any;
+  /** Retries for network errors, 429 and 5xx responses (default 4). 0 disables retries. */
+  maxRetries?: number;
 }

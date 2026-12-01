@@ -1,6 +1,6 @@
 {
   "name": "jira-connector",
-  "version": "3.3.1",
+  "version": "4.0.0",
   "description": "Easy to use NodeJS wrapper for the Jira REST API.",
   "keywords": [
     "JIRA",
@@ -18,7 +18,7 @@
   "types": "./types/index.d.ts",
   "scripts": {
     "prepublishOnly": "npm run test",
-    "test": "tsc -p types && node -e \"const J=require('./index.js');const c=new J({host:'example.atlassian.net',jwt:{iss:'app',secret:'secret'},request:require('axios').create({adapter:async(config)=>({config,status:200,headers:{},data:config.headers.Authorization})})});c.makeRequest({uri:c.buildURL('/search'),method:'GET',qs:{jql:'project = X',fields:['a','b']}}).then((h)=>{if(!/^JWT \\S+$/.test(h))throw new Error('no JWT header: '+h);process.exit(0)})\""
+    "test": "tsc -p types && node test/smoke.js"
   },
   "author": "Caleb Brinkman <floralvikings@gmail.com>",
   "license": "MIT",

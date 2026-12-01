@@ -2,8 +2,39 @@ Fork of archived https://github.com/floralvikings/jira-connector
 
 # Changelog
 
+* v4.0 adds bearer token auth (`bearer.getToken`) and rejects with `JiraApiError` objects (breaking, see below)
 * v3.2+ replaced deprecated _request_ library with _axios_
 * v3.1+ merged a number of community fixes and improvements
+
+## 4.0
+
+**Errors.** A failed request rejects (and calls back) with a `JiraApiError`, an `Error` subclass, instead of a
+JSON string. Stop `JSON.parse`-ing rejections and read the properties directly:
+
+- `statusCode` - the HTTP status; `undefined` when no response arrived
+- `code` - the network error code (`ECONNRESET`, `ETIMEDOUT`, ...) when no response arrived
+- `result` / `body` - the parsed response body, e.g. `{ errorMessages: [...], errors: {...} }`
+- `method`, `url` - the request (query parameters passed as `qs` are not part of `url`)
+- `message` - method, URL, status and Jira's error messages
+
+The error carries no request headers, so it is safe to log. Promise and callback modes get the same object. An
+error thrown by `bearer.getToken` is passed through unchanged.
+
+```javascript
+const { JiraApiError } = require("jira-connector");
+
+try {
+  await jira.issue.getIssue({ issueKey: "JWR-19" });
+} catch (err) {
+  if (err instanceof JiraApiError && err.statusCode === 404) {
+    // gone, or not visible to this user
+  }
+}
+```
+
+**Bearer auth.** `bearer: { getToken }`, see [Bearer Token](#bearer-token-oauth-20).
+
+**Retries.** `maxRetries: 0` now disables retries (it used to fall back to the default of 4).
 
 # JavaScript Jira API Wrapper for NodeJS
 
@@ -269,6 +300,29 @@ const jira = new JiraClient({
   }
 });
 ```
+
+### Bearer Token (OAuth 2.0)
+
+For an OAuth 2.0 access token: a 3LO token, a Forge app or user token, or any token that rotates.
+
+- `getToken` - Returns the access token (or a promise of it). Called before every request, at send time, so a
+  rotated token is picked up without rebuilding the client. Sent as `Authorization: Bearer <token>`.
+
+OAuth tokens are sent to `api.atlassian.com`, addressed by the site's cloud id, rather than to the site URL:
+
+```javascript
+const JiraClient = require("jira-connector");
+
+const jira = new JiraClient({
+  host: "api.atlassian.com",
+  path_prefix: `/ex/jira/${cloudId}/`,
+  bearer: {
+    getToken: async () => currentAccessToken()
+  }
+});
+```
+
+A 401 rejects like any other error status; the client does not refresh or retry it.
 
 ### Cookie Jar
 

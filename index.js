@@ -25,6 +25,7 @@ var dashboard = require('./api/dashboard');
 const developmentInformation = require('./api/developmentInformation');
 var epic = require('./api/epic');
 var errorStrings = require('./lib/error');
+const JiraApiError = require('./lib/jira-api-error');
 var field = require('./api/field');
 var filter = require('./api/filter');
 var group = require('./api/group');
@@ -187,6 +188,10 @@ const translateOptions = ({ qs, body, uri, formData, ...opts }) => {
  * @param {string} config.jwt.secret The JWT secret token. MUST be included
  * @param {string} [config.jwt.expiry_time_seconds] The JWT token expiry time in seconds. OPTIONAL (default 180 seconds)
  * @param {string} [config.jwt.realm] The authorization header realm. OPTIONAL (default JWT)
+ * @param {Object} [config.bearer] OAuth 2.0 bearer authentication with a token provider.
+ * @param {function(): (string|Promise<string>)} config.bearer.getToken Returns the access token. Called before every
+ *     request, at send time, so a rotating token is always read fresh. MUST be included
+ * @param {number} [config.maxRetries=4] Retries for network errors, 429 and 5xx responses. 0 disables retries.
  * @param {CookieJar} [config.cookie_jar] The CookieJar to use for every requests.
  * @param {Promise} [config.promise] Any function (constructor) compatible with Promise (bluebird, Q,...).
  *      Default - native Promise.
@@ -269,6 +274,14 @@ var JiraClient = module.exports = function (config) {
             expiry_time_seconds: config.jwt.expiry_time_seconds || 3 * 60,
             realm: config.jwt.realm || 'JWT'
         };
+    } else if (config.bearer) {
+        if (typeof config.bearer.getToken !== 'function') {
+            throw new Error(errorStrings.NO_BEARER_GET_TOKEN_ERROR);
+        }
+
+        this.bearer = {
+            getToken: config.bearer.getToken
+        };
     }
 
     if (config.cookie_jar) {
@@ -289,7 +302,7 @@ var JiraClient = module.exports = function (config) {
         });
 
         const limiter = this.limiter;
-        const maxRetries = config.maxRetries || 4;   // Atlassian recommends max 4
+        const maxRetries = config.maxRetries ?? 4;   // Atlassian recommends max 4
 
         // Diagnostics: reservoir depleted — all requests now queuing
         limiter.on('depleted', () => {
@@ -521,9 +534,10 @@ var JiraClient = module.exports = function (config) {
      * @method makeRequest
      * @memberOf JiraClient#
      * @param options The request options.
-     * @param {callback} [callback] Called with the APIs response.
+     * @param {callback} [callback] Called with the APIs response, or with a JiraApiError.
      * @param {string} [successString] If supplied, this is reported instead of the response body.
-     * @return {Promise} Resolved with APIs response or rejected with error
+     * @return {Promise} Resolved with APIs response or rejected with a JiraApiError (HTTP error status or
+     *     no response); an error thrown by `bearer.getToken` is passed through unchanged.
      */
     this.makeRequest = async function (options, callback, successString) {
         let requestLib = this.requestLib;
@@ -598,9 +612,41 @@ var JiraClient = module.exports = function (config) {
             ? (fn) => this.limiter.schedule(fn)
             : (fn) => fn();
 
+        const bearer = this.bearer;
+        const request = { method: opts.method, url: opts.url };
+
+        // Resolves with the response; rejects with a JiraApiError for an error status or no response
+        const send = async () => {
+            let response;
+            try {
+                response = await schedule(async () => {
+                    if (!bearer) {
+                        return requestLib(opts);
+                    }
+
+                    // Read at send time: a rotating token is fresh for every request
+                    const token = await bearer.getToken();
+                    if (!token) {
+                        throw new Error(errorStrings.NO_BEARER_TOKEN_ERROR);
+                    }
+                    return requestLib({
+                        ...opts,
+                        headers: { ...opts.headers, Authorization: `Bearer ${token}` }
+                    });
+                });
+            } catch (error) {
+                throw JiraApiError.from(error, request);
+            }
+
+            if (response.status < 200 || response.status > 399) {
+                throw JiraApiError.fromResponse(response, request);
+            }
+            return response;
+        };
+
         if (callback) {
             try {
-                const response = await schedule(() => requestLib(opts))
+                const response = await send()
                 let body = response.data
                 if (typeof body === 'string') {
                     try {
@@ -615,35 +661,13 @@ var JiraClient = module.exports = function (config) {
                 return callback(err, null)
             }
         } else {
-            try {
-                const {
-                    data: result,
-                    status: statusCode
-                } = await schedule(() => requestLib(opts))
-
-                const error = statusCode < 200 || statusCode > 399;
-
-                if (error) {
-                    return Promise.reject(JSON.stringify({
-                        statusCode,
-                        result,
-                    }));
-                }
-
-                return result
-            } catch (error) {
-                const errorObj = error.toJSON();
-
-                return Promise.reject(JSON.stringify({
-                    statusCode: errorObj.status,
-                    result: error.response ? error.response.data : undefined,
-                    ...errorObj
-                }));
-            }
+            const { data: result } = await send()
+            return result
         }
     };
 }).call(JiraClient.prototype);
 
+JiraClient.JiraApiError = JiraApiError;
 JiraClient.oauth_util = require('./lib/oauth_util');
 
 exports.oauth_util = oauth_util;
